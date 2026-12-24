@@ -323,6 +323,7 @@ select {
   .sgrid { grid-template-columns:repeat(4,1fr); }
   .card-area { height:320px; }
 }
+.sheet { max-height:88vh; overflow-y:auto; }
 </style>
 </head>
 <body>
@@ -338,7 +339,7 @@ select {
     <!-- HOME -->
     <div class="view active" id="view-home">
       <div class="ptitle">Studia ogni<br><em>giorno.</em></div>
-      <div class="psub">Ripetizione spaziata · Algoritmo SM-2</div>
+      <div class="psub">Ripetizione spaziata · Algoritmo FSRS</div>
       <button class="startbtn" onclick="goStudy()">▶ &nbsp;Inizia sessione</button>
       <div class="sgrid" id="sgrid"></div>
       <div class="slabel">I tuoi mazzi</div>
@@ -347,6 +348,7 @@ select {
         <button class="backup-btn" onclick="exportJSON()">&#x2193; Esporta backup</button>
         <button class="backup-btn" onclick="document.getElementById('importFile').click()">&#x2191; Importa backup</button>
       </div>
+      <button class="backup-btn" style="width:100%;margin-top:8px" onclick="openDiary()">📖 Diario</button>
       <input type="file" id="importFile" accept=".json" style="display:none" onchange="importJSON(event)">
     </div>
 
@@ -388,6 +390,7 @@ select {
           <button class="rbtn r0" onclick="rate(0)">✗ Non so<span class="rsub">Torna tra poco</span></button>
           <button class="rbtn r4" onclick="rate(4)">✓ So<span class="rsub">Ricordato</span></button>
         </div>
+        <button class="backup-btn" id="notebtn" style="width:100%;margin-top:10px;display:none" onclick="openEdit(queue[qi].id)"></button>
       </div>
     </div>
 
@@ -444,6 +447,7 @@ select {
     <h3>Modifica carta</h3>
     <div class="field"><label>Domanda</label><textarea id="eq" rows="3" inputmode="text"></textarea></div>
     <div class="field"><label>Risposta</label><textarea id="ea" rows="3" inputmode="text"></textarea></div>
+    <div class="field"><label>Approfondimento</label><textarea id="en" rows="6"></textarea></div>
     <input type="hidden" id="eid">
     <div class="sacts">
       <button class="btn-g" onclick="closeS('sedit')">Annulla</button>
@@ -488,6 +492,19 @@ select {
   </div>
 </div>
 
+<div class="sov" id="sdiary" onclick="sovClick(event,'sdiary')">
+  <div class="sheet">
+    <div class="shandle"></div>
+    <h3>Diario</h3>
+    <div id="dprompt" style="margin-bottom:12px;font-size:14px;line-height:1.5"></div>
+    <div class="field"><textarea id="dtext" rows="6" placeholder="Scrivi a memoria: che cosa lega queste idee? Dove si contraddicono?"></textarea></div>
+    <div class="sacts">
+      <button class="btn-g" onclick="closeS('sdiary')">Salta</button>
+      <button class="btn-p" onclick="saveDiary()">Salva</button>
+    </div>
+    <div id="dlist" style="margin-top:16px;font-size:14px;line-height:1.5"></div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -502,18 +519,33 @@ function load() {
 }
 
 // ── SM-2 ──
-function sm2(c,q) {
-  (c.log??=[]).push({t:Date.now(), q, ivl:c.interval});
-  if(q<3){ // Non so
-    c.repetitions=0; c.interval=0; c.lapses=(c.lapses||0)+1;
-    c.easiness=Math.max(1.3,c.easiness-0.2);
-  } else { // So
-    if(c.repetitions===0)c.interval=1;
-    else if(c.repetitions===1)c.interval=6;
-    else c.interval=Math.round(c.interval*c.easiness);
-    c.repetitions++;
-    if(c.easiness<2.5) c.easiness=Math.min(2.5,c.easiness+0.05);
+// FSRS-5, parametri predefiniti, memoria desiderata 90% (intervallo = stabilità)
+const W=[0.40255,1.18385,3.173,15.69105,7.1949,0.5345,1.4604,0.0046,1.54575,0.1192,1.01925,1.9395,0.11,0.29605,2.2698,0.2315,2.9898,0.51655,0.6621];
+const clampD=d=>Math.min(10,Math.max(1,d));
+const D0=g=>W[4]-Math.exp(W[5]*(g-1))+1;
+const dayN=t=>{const d=new Date(t); return Math.round(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);};
+function review(c,q) {
+  const g=q<3?1:3, now=Date.now();
+  // carta venuta dall'SM-2: stima iniziale dal suo passato
+  if(c.s==null && (c.repetitions>0||c.lapses>0)){
+    c.s=Math.max(c.interval,1);
+    c.d=clampD(5+(2.5-c.easiness)*4);
+    c.last=c.dueDate-c.interval*86400000;
   }
+  (c.log??=[]).push({t:now, q, ivl:c.interval});
+  if(c.s==null){ c.s=W[g-1]; c.d=clampD(D0(g)); }
+  else {
+    const t=Math.max(0,dayN(now)-dayN(c.last??now)), S0=c.s, D=c.d;
+    const R=Math.pow(1+19/81*t/S0,-0.5);
+    if(t===0) c.s=S0*Math.exp(W[17]*(g-3+W[18]));
+    else if(g===1) c.s=Math.min(S0, W[11]*Math.pow(D,-W[12])*(Math.pow(S0+1,W[13])-1)*Math.exp(W[14]*(1-R)));
+    else c.s=S0*(1+Math.exp(W[8])*(11-D)*Math.pow(S0,-W[9])*(Math.exp(W[10]*(1-R))-1));
+    const d1=D-W[6]*(g-3)*(10-D)/9;
+    c.d=clampD(W[7]*D0(4)+(1-W[7])*d1);
+  }
+  c.last=now;
+  if(g===1){ c.repetitions=0; c.interval=0; c.lapses=(c.lapses||0)+1; }
+  else { c.repetitions++; c.interval=Math.min(36500,Math.max(1,Math.round(c.s))); }
   const d=new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate()+c.interval);
   c.dueDate=d.getTime();
   return c;
@@ -589,6 +621,7 @@ function renderCard() {
   document.getElementById('cq').textContent=c.q;
   document.getElementById('ca').textContent=c.a;
   flipped=false;
+  document.getElementById('notebtn').style.display='none';
   const cw=document.getElementById('cwrap');
   cw.style.transition='transform .45s cubic-bezier(.4,0,.2,1)';
   cw.style.transform=''; cw.classList.remove('flipped');
@@ -600,6 +633,7 @@ function renderCard() {
 
 function flipCard() {
   if(flipped) return; flipped=true;
+  noteBtn(queue[qi]); document.getElementById('notebtn').style.display='block';
   const cw=document.getElementById('cwrap');
   cw.style.transition='transform .45s cubic-bezier(.4,0,.2,1)';
   cw.style.transform=''; cw.classList.add('flipped');
@@ -609,7 +643,7 @@ function flipCard() {
 
 function rate(q) {
   const c=queue[qi]; const i=S.cards.findIndex(x=>x.id===c.id);
-  if(i>=0){ S.cards[i]=sm2(S.cards[i],q); save(); if(q<3) queue.push(S.cards[i]); }
+  if(i>=0){ S.cards[i]=review(S.cards[i],q); save(); if(q<3) queue.push(S.cards[i]); }
   qi++; renderCard(); upHdr();
 }
 
@@ -673,7 +707,7 @@ function renderCList(){
     <div class="cibody">
       <div class="ciq">${esc(c.q)}</div>
       <div class="cia">${esc(c.a)}</div>
-      <div class="cimeta"><span>${c.repetitions} rip.</span><span>${c.interval>0?'ogni '+c.interval+'gg':'nuova'}</span><span>EF ${c.easiness.toFixed(1)}</span></div>
+      <div class="cimeta"><span>${c.repetitions} rip.</span><span>${c.interval>0?'ogni '+c.interval+'gg':'nuova'}</span>${c.d?'<span>diff. '+c.d.toFixed(1)+'</span>':''}${c.note?'<span>📝</span>':''}</div>
     </div>
     <div class="ciacts">
       <button class="ibtn" onclick="openEdit('${c.id}')">✎</button>
@@ -692,21 +726,27 @@ function addCard(){
   document.getElementById('content').scrollTo({top:0,behavior:'smooth'});
 }
 function clearForm(){ document.getElementById('inq').value=''; document.getElementById('ina').value=''; }
-function delCard(id){ S.cards=S.cards.filter(c=>c.id!==id); save(); renderCList(); upHdr(); toast('Carta eliminata'); }
+function delCard(id){ if(!confirm('Eliminare questa carta? Non si può annullare.'))return; S.cards=S.cards.filter(c=>c.id!==id); save(); renderCList(); upHdr(); toast('Carta eliminata'); }
 function openEdit(id){
   const c=S.cards.find(x=>x.id===id); if(!c)return;
   document.getElementById('eq').value=c.q;
   document.getElementById('ea').value=c.a;
+  document.getElementById('en').value=c.note||'';
   document.getElementById('eid').value=id;
   openS('sedit');
 }
 function saveEdit(){
-  const id=document.getElementById('eid').value;
-  const i=S.cards.findIndex(c=>c.id===id); if(i<0)return;
-  S.cards[i].q=document.getElementById('eq').value.trim();
-  S.cards[i].a=document.getElementById('ea').value.trim();
-  save(); closeS('sedit'); renderCList(); toast('Carta aggiornata ✓');
+  const c=S.cards.find(x=>x.id===document.getElementById('eid').value); if(!c)return;
+  const q=document.getElementById('eq').value.trim(), a=document.getElementById('ea').value.trim();
+  if(!q||!a){toast('Inserisci domanda e risposta');return;}
+  c.q=q; c.a=a; c.note=document.getElementById('en').value.trim();
+  save(); closeS('sedit'); renderCList();
+  if(CV==='study'&&queue[qi]?.id===c.id){
+    document.getElementById('cq').textContent=q; document.getElementById('ca').textContent=a; noteBtn(c);
+  }
+  toast('Carta aggiornata ✓');
 }
+function noteBtn(c){ document.getElementById('notebtn').textContent=c.note?'📝 Leggi o modifica approfondimento':'✎ Modifica carta o aggiungi approfondimento'; }
 
 // ── DECKS ──
 function confirmDelDeck(id){
@@ -739,7 +779,7 @@ function closeS(id){ document.getElementById(id).classList.remove('open'); }
 function sovClick(e,id){ if(e.target===document.getElementById(id)) closeS(id); }
 
 // ── KEYBOARD ──
-document.addEventListener('keydown',e=>{
+document.addEventListener('keydown',e=>{ if(document.querySelector('.sov.open'))return;
   if(CV!=='study')return;
   if(['INPUT','TEXTAREA'].includes(document.activeElement.tagName))return;
   if(e.code==='Space'){e.preventDefault();flipCard();}
@@ -763,6 +803,41 @@ function seed(){
   save();
 }
 
+
+// ── DIARIO ──
+let dq=[];
+function openDiary(){
+  const recent=S.cards.filter(c=>c.log?.length||c.repetitions>0)
+    .sort((a,b)=>(b.log?.at(-1)?.t||0)-(a.log?.at(-1)?.t||0)).slice(0,10);
+  dq=recent.sort(()=>Math.random()-.5).slice(0,3).map(c=>c.q);
+  document.getElementById('dprompt').innerHTML=dq.map(q=>'<p>— '+esc(q)+'</p>').join('');
+  renderDiary();
+  document.getElementById('sdiary').classList.add('open'); // senza aprire subito la tastiera
+}
+function renderDiary(){
+  document.getElementById('dlist').innerHTML=(S.diary||[]).slice().reverse().map(e=>
+    `<details style="margin-bottom:8px"><summary>${new Date(e.t).toLocaleDateString('it-IT')}</summary>
+     ${(e.questions||[]).map(q=>'<p><em>'+esc(q)+'</em></p>').join('')}
+     <p style="white-space:pre-wrap">${esc(e.text)}</p>
+     <button class="backup-btn" onclick="delDiary(${e.t})">Elimina pagina</button></details>`).join('');
+}
+function saveDiary(){
+  const text=document.getElementById('dtext').value.trim();
+  if(!text){toast('La pagina è vuota');return;}
+  (S.diary??=[]).push({t:Date.now(),text,questions:dq});
+  save(); document.getElementById('dtext').value=''; closeS('sdiary'); toast('Pagina salvata ✓');
+}
+function delDiary(t){
+  if(!confirm('Eliminare questa pagina del diario?'))return;
+  S.diary=S.diary.filter(e=>e.t!==t); save(); renderDiary();
+}
+function dailyPrompt(){
+  const today=dayN(Date.now());
+  if(S.lastPrompt===today||document.querySelector('.sov.open'))return;
+  if(!S.cards.some(c=>c.log?.length||c.repetitions>0))return;
+  S.lastPrompt=today; save(); openDiary();
+}
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) dailyPrompt(); });
 
 // ── BACKUP ──
 function exportJSON(){
@@ -802,7 +877,7 @@ function openImportConfirm(data){
   openS('simport');
 }
 function applyImport(data){
-  S = { decks: data.decks, cards: data.cards, activeDeck: data.decks[0]?.id || null, studyDeck: null };
+  S = { decks: data.decks, cards: data.cards, activeDeck: data.decks[0]?.id || null, studyDeck: null, diary: data.diary || [] };
   save(); renderHome(); upHdr();
   toast('Backup importato ✓ — ' + S.decks.length + ' mazzi');
 }
@@ -812,7 +887,7 @@ function confirmImport(){
 }
 
 // ── BOOT ──
-load(); seed(); upHdr(); renderHome();
+load(); seed(); upHdr(); renderHome(); dailyPrompt();
 </script>
 </body>
 </html>
