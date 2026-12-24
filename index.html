@@ -348,7 +348,7 @@ select {
         <button class="backup-btn" onclick="exportJSON()">&#x2193; Esporta backup</button>
         <button class="backup-btn" onclick="document.getElementById('importFile').click()">&#x2191; Importa backup</button>
       </div>
-      <button class="backup-btn" style="width:100%;margin-top:8px" onclick="openDiary()">📖 Diario</button>
+      <button class="backup-btn" style="width:100%;margin-top:8px" id="diarybtn" onclick="openDiary()">📖 Diario</button>
       <input type="file" id="importFile" accept=".json" style="display:none" onchange="importJSON(event)">
     </div>
 
@@ -390,7 +390,8 @@ select {
           <button class="rbtn r0" onclick="rate(0)">✗ Non so<span class="rsub">Torna tra poco</span></button>
           <button class="rbtn r4" onclick="rate(4)">✓ So<span class="rsub">Ricordato</span></button>
         </div>
-        <button class="backup-btn" id="notebtn" style="width:100%;margin-top:10px;display:none" onclick="openEdit(queue[qi].id)"></button>
+        <button class="backup-btn" id="notebtn" style="width:100%;margin-top:10px;display:none" onclick="openEdit(queue[qi].id)">✎ Modifica domanda e risposta</button>
+        <div class="field" id="notebox" style="display:none;margin-top:10px"><label>Spunto / approfondimento</label><textarea id="snote" rows="4" oninput="saveNote(this.value)" placeholder="Scrivi qui: si salva da solo"></textarea></div>
       </div>
     </div>
 
@@ -574,6 +575,7 @@ function goStudy() { showV('study'); initStudy(); }
 
 // ── HOME ──
 function renderHome() {
+  document.getElementById('diarybtn').style.display=S.diary?.length?'':'none';
   const tot=S.cards.length, due=S.cards.filter(isDue).length;
   const lrn=S.cards.filter(c=>c.repetitions>0).length, mst=S.cards.filter(c=>c.interval>=21).length;
   document.getElementById('sgrid').innerHTML=`
@@ -621,7 +623,7 @@ function renderCard() {
   document.getElementById('cq').textContent=c.q;
   document.getElementById('ca').textContent=c.a;
   flipped=false;
-  document.getElementById('notebtn').style.display='none';
+  document.getElementById('notebtn').style.display='none'; document.getElementById('notebox').style.display='none';
   const cw=document.getElementById('cwrap');
   cw.style.transition='transform .45s cubic-bezier(.4,0,.2,1)';
   cw.style.transform=''; cw.classList.remove('flipped');
@@ -633,7 +635,7 @@ function renderCard() {
 
 function flipCard() {
   if(flipped) return; flipped=true;
-  noteBtn(queue[qi]); document.getElementById('notebtn').style.display='block';
+  noteBtn(queue[qi]); document.getElementById('notebtn').style.display='block'; document.getElementById('notebox').style.display='block';
   const cw=document.getElementById('cwrap');
   cw.style.transition='transform .45s cubic-bezier(.4,0,.2,1)';
   cw.style.transform=''; cw.classList.add('flipped');
@@ -746,7 +748,8 @@ function saveEdit(){
   }
   toast('Carta aggiornata ✓');
 }
-function noteBtn(c){ document.getElementById('notebtn').textContent=c.note?'📝 Leggi o modifica approfondimento':'✎ Modifica carta o aggiungi approfondimento'; }
+function noteBtn(c){ document.getElementById('snote').value=c.note||''; }
+function saveNote(v){ const c=S.cards.find(x=>x.id===queue[qi]?.id); if(c){ c.note=v; save(); } }
 
 // ── DECKS ──
 function confirmDelDeck(id){
@@ -831,14 +834,6 @@ function delDiary(t){
   if(!confirm('Eliminare questa pagina del diario?'))return;
   S.diary=S.diary.filter(e=>e.t!==t); save(); renderDiary();
 }
-function dailyPrompt(){
-  const today=dayN(Date.now());
-  if(S.lastPrompt===today||document.querySelector('.sov.open'))return;
-  if(!S.cards.some(c=>c.log?.length||c.repetitions>0))return;
-  S.lastPrompt=today; save(); openDiary();
-}
-document.addEventListener('visibilitychange',()=>{ if(!document.hidden) dailyPrompt(); });
-
 // ── BACKUP ──
 function exportJSON(){
   const data = JSON.stringify(S, null, 2);
@@ -887,7 +882,7 @@ function confirmImport(){
 }
 
 // ── BOOT ──
-load(); seed(); upHdr(); renderHome(); dailyPrompt();
+load(); seed(); upHdr(); renderHome();
 </script>
 </body>
 </html>
